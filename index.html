@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz Dinámico UAH</title>
+    <!-- Carga de Tailwind CSS para un diseño moderno y responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Configuración de fuente y estilos base */
+        :root {
+            --primary-color: #1d4ed8; /* Blue 700 (Focus/Action) */
+            --accent-color: #10b981; /* Emerald 500 (Success) */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #e0f2fe; /* Light Blue background */
+        }
+        .container {
+            max-width: 90%;
+            margin: auto;
+            padding: 1rem;
+        }
+        .card {
+            background-color: white;
+            padding: 1.5rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1);
+        }
+        .option-label {
+            transition: all 0.2s;
+            cursor: pointer;
+            user-select: none;
+        }
+        .option-label:hover:not(.disabled) {
+            background-color: #eff6ff; /* Blue 50 */
+        }
+        /* Estilo para el botón de envío */
+        .action-btn {
+            background-color: var(--primary-color);
+            transition: background-color 0.3s;
+        }
+        .action-btn:hover {
+            background-color: #1e40af; /* Blue 800 */
+        }
+        .action-btn:disabled {
+            background-color: #9ca3af; /* Gray 400 */
+            cursor: not-allowed;
+        }
+        /* Estilo para el contenedor de resultados */
+        #results-container {
+            border-left: 5px solid var(--accent-color);
+            background-color: #ecfdf5; /* Emerald 50 */
+        }
+
+        /* Spinner CSS */
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border-left-color: #ffffff;
+            animation: spin 1s ease infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-start justify-center py-8">
+    <div class="container max-w-xl md:max-w-3xl">
+
+        <h1 class="text-3xl font-extrabold text-gray-900 text-center mb-4">
+            Generador de Quiz Educativo
+        </h1>
+        <p class="text-center text-gray-600 mb-8">Escribe un tema para generar 10 preguntas. Al finalizar, verás tu calificación y puesto simulado.</p>
+
+        <!-- CAMPO DE LA CLAVE API -->
+        <div id="api-key-input-area" class="card space-y-4 mb-4 bg-yellow-50 border-l-4 border-yellow-500">
+            <label for="api-key-input" class="block text-sm font-medium text-gray-800">
+                Para usar la aplicación localmente, debes <a href="https://ai.google.dev/gemini-api/docs/api-key" target="_blank" class="text-blue-600 hover:text-blue-800 underline">obtener una clave API</a> de Gemini e ingresarla aquí.
+            </label>
+            <input type="password" id="api-key-input" placeholder="Pega aquí tu CLAVE API de Gemini..."
+                   class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+        </div>
+
+        <!-- Área de Generación de Quiz -->
+        <div id="generator-area" class="card space-y-4 mb-8">
+            <label for="topic-input" class="block text-lg font-medium text-gray-700">Tema del Quiz (Ej: "Historia Romana", "Cálculo Integral", "Redes Neuronales")</label>
+            <input type="text" id="topic-input" placeholder="Ingresa tu tema aquí..." value="Inteligencia Artificial"
+                   class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+            
+            <button id="generate-btn" onclick="generateQuiz()"
+                    class="action-btn w-full px-8 py-3 text-lg font-semibold text-white rounded-lg shadow-md flex items-center justify-center"
+                    >
+                <span id="generate-text">Generar 10 Preguntas</span>
+                <div id="generate-spinner" class="spinner hidden ml-3"></div>
+            </button>
+        </div>
+
+        <!-- Contenedor del Quiz (Inicialmente oculto) -->
+        <div id="quiz-area" class="hidden">
+            <h2 id="quiz-title" class="text-2xl font-bold text-gray-800 mb-6 text-center"></h2>
+            
+            <div id="quiz-container" class="card space-y-8">
+                <!-- Las preguntas se inyectarán aquí por JavaScript -->
+            </div>
+
+            <!-- Botón de Envío -->
+            <div class="text-center mt-8">
+                <button id="submit-btn" onclick="submitQuiz()"
+                        class="action-btn w-full md:w-auto px-8 py-3 text-lg font-semibold text-white rounded-lg shadow-lg hover:shadow-xl transition duration-300 transform hover:scale-105"
+                        >
+                    Terminar y Clasificar
+                </button>
+            </div>
+        </div>
+
+        <!-- Contenedor de Resultados (Inicialmente oculto) -->
+        <div id="results-container" class="card mt-10 p-6 hidden">
+            <h2 class="text-2xl font-bold text-gray-900 mb-4">Resultados y Ranking</h2>
+            <p class="text-lg mb-2">Puntuación Correcta: <span id="correct-count" class="font-semibold text-xl text-gray-800"></span> / <span id="total-count" class="font-semibold text-xl text-gray-800">10</span></p>
+            <p class="text-lg mb-4">Porcentaje Obtenido: <span id="percentage-score" class="font-extrabold text-2xl text-blue-600"></span></p>
+
+            <div class="mt-6 p-4 border-t pt-4">
+                <h3 class="text-xl font-bold text-green-700 mb-2 flex items-center">
+                    <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c1.657 0 3 .895 3 2s-1.343 2-3 2-3 .895-3 2 1.343 2 3 2m-3-4h6m-9-6v4m-2 0v4m-2-4h4m-2 0v4"></path></svg>
+                    Posición Simulada (Ranking)
+                </h3>
+                <p class="text-2xl font-extrabold" id="ranking-result"></p>
+                <p class="text-sm text-gray-500 mt-2">
+                    *Esta posición simula tu puesto comparado con otros desempeños hipotéticos en este examen.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor de Mensajes Toast (menos intrusivo) -->
+    <div id="toast-container" class="fixed bottom-5 left-1/2 transform -translate-x-1/2 z-50 space-y-2 w-full max-w-sm pointer-events-none">
+        <!-- Los toasts se inyectarán aquí -->
+    </div>
+
+    <script>
+        // --- Configuraciones y Variables Globales ---
+        // Se mantiene la variable, pero ahora se lee el valor del input en generateQuiz()
+        let currentQuizQuestions = [];
+        
+        // Referencias a elementos del DOM
+        const apiKeyInput = document.getElementById('api-key-input'); // Nuevo
+        const topicInput = document.getElementById('topic-input');
+        const generateBtn = document.getElementById('generate-btn');
+        const generateText = document.getElementById('generate-text');
+        const generateSpinner = document.getElementById('generate-spinner');
+        const quizArea = document.getElementById('quiz-area');
+        const quizContainer = document.getElementById('quiz-container');
+        const resultsContainer = document.getElementById('results-container');
+        const submitButton = document.getElementById('submit-btn');
+        const toastContainer = document.getElementById('toast-container');
+
+
+        // --- Funciones de Utilidad y UI ---
+        
+        function showMessage(text, isError = false) {
+            
+            // Crear el elemento toast
+            const toast = document.createElement('div');
+            
+            // Base styles and classes for the toast
+            // Added transition-all for smooth movement
+            toast.className = 'p-4 rounded-lg shadow-xl text-white font-semibold transition-all duration-500 opacity-0 transform translate-y-4 text-sm break-words';
+            
+            // Determine duration and color
+            // Error messages get 8s duration, others 3s
+            const duration = isError ? 8000 : 3000;
+            const bgColor = isError ? 'bg-red-600' : 'bg-blue-600';
+            
+            toast.classList.add(bgColor);
+            toast.textContent = text;
+            
+            // Añadir a la parte superior del contenedor para que los nuevos toasts aparezcan encima
+            toastContainer.prepend(toast);
+            
+            // Animate in using requestAnimationFrame for smooth transition
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', 'translate-y-4');
+                toast.classList.add('opacity-100', 'translate-y-0');
+            });
+
+            // Animate out and remove
+            setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', 'translate-y-4');
+                
+                // Remove element after transition finishes (0.5s)
+                setTimeout(() => toast.remove(), 500);
+            }, duration);
+        }
+
+        function toggleLoading(isLoading) {
+            generateBtn.disabled = isLoading;
+            if (isLoading) {
+                generateText.textContent = 'Generando preguntas...';
+                generateSpinner.classList.remove('hidden');
+            } else {
+                generateText.textContent = 'Generar 10 Preguntas';
+                generateSpinner.classList.add('hidden');
+            }
+        }
+
+        // --- Función de Renderizado ---
+
+        function renderQuiz(questions) {
+            currentQuizQuestions = questions;
+            quizContainer.innerHTML = '';
+            quizArea.classList.remove('hidden');
+            resultsContainer.classList.add('hidden');
+            submitButton.classList.remove('hidden');
+
+            document.getElementById('quiz-title').textContent = `Quiz: ${topicInput.value.toUpperCase()}`;
+            
+            questions.forEach((q, qIndex) => {
+                const questionElement = document.createElement('div');
+                questionElement.className = 'p-4 border border-gray-200 rounded-lg bg-white shadow-sm';
+                questionElement.innerHTML = `
+                    <p class="text-sm font-medium text-blue-600 mb-1">${q.section}</p>
+                    <p class="text-lg font-semibold text-gray-900 mb-3">${qIndex + 1}. ${q.question}</p>
+                    <div class="space-y-2" id="options-${qIndex}">
+                        ${q.options.map((option, oIndex) => `
+                            <label class="option-label flex items-center p-3 border border-gray-300 rounded-md hover:border-blue-400">
+                                <input type="radio" name="question-${qIndex}" value="${oIndex}" class="h-4 w-4 text-blue-600 focus:ring-blue-500 mr-3">
+                                <span class="text-gray-700">${option}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                `;
+                quizContainer.appendChild(questionElement);
+            });
+        }
+
+        // --- Lógica del Ranking ---
+
+        function getRanking(percentage) {
+            let ranking = {
+                name: '',
+                color: ''
+            };
+
+            // Mapeo SSAT Simulada y Posición de Ranking
+            if (percentage >= 90) { // 9-10 Correctas
+                ranking.name = "1er LUGAR (Máximo Desempeño SSAT: Excepcional)";
+                ranking.color = "text-yellow-600 font-extrabold";
+            } else if (percentage >= 70) { // 7-8 Correctas
+                ranking.name = "2do LUGAR (Alto Desempeño SSAT: Sobresaliente)";
+                ranking.color = "text-gray-500 font-extrabold";
+            } else if (percentage >= 50) { // 5-6 Correctas
+                ranking.name = "3er LUGAR (Desempeño SSAT: Competente)";
+                ranking.color = "text-amber-600 font-extrabold";
+            } else { // 0-4 Correctas
+                ranking.name = "NO CLASIFICADO (Requiere Mejora)";
+                ranking.color = "text-red-600";
+            }
+
+            return ranking;
+        }
+
+        // --- Lógica de la API (Generación de Quiz) ---
+
+        async function generateQuiz() {
+            const topic = topicInput.value.trim();
+            const apiKey = apiKeyInput.value.trim(); // Obtener la clave del input
+
+            if (!apiKey) {
+                showMessage('ERROR: Por favor, ingresa tu CLAVE API de Gemini antes de generar el quiz.', true);
+                return;
+            }
+
+            if (!topic) {
+                showMessage('Por favor, introduce un tema para generar las preguntas.');
+                return;
+            }
+
+            // Ocultar resultados previos
+            resultsContainer.classList.add('hidden');
+            quizArea.classList.add('hidden');
+            
+            toggleLoading(true);
+
+            // Definir la URL de la API con la clave proporcionada por el usuario
+            const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            // 1. Definir el esquema JSON para asegurar la estructura de la respuesta
+            const responseSchema = {
+                type: "ARRAY",
+                description: "Array of 10 quiz questions.",
+                items: {
+                    type: "OBJECT",
+                    properties: {
+                        "question": { "type": "STRING", description: "The quiz question." },
+                        "options": { 
+                            "type": "ARRAY", 
+                            "description": "Exactly four possible answers.",
+                            "items": { "type": "STRING" }
+                        },
+                        "correctAnswerIndex": { "type": "INTEGER", description: "Index of the correct option (0, 1, 2, or 3)." },
+                        "section": { "type": "STRING", description: "A one-word category for the question (e.g., 'Historia', 'Cálculo')." }
+                    },
+                    "required": ["question", "options", "correctAnswerIndex", "section"]
+                }
+            };
+            
+            // 2. Definir el prompt y la configuración
+            const systemPrompt = `Actúa como un profesor que crea exámenes de opción múltiple. Genera exactamente 10 preguntas de opción múltiple sobre el tema: "${topic}". Cada pregunta debe tener 4 opciones. Tu respuesta DEBE ser un array JSON que siga estrictamente el esquema proporcionado. El idioma de las preguntas debe ser español.`;
+            const userQuery = `Genera 10 preguntas sobre el tema: ${topic}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: responseSchema,
+                    temperature: 0.5
+                }
+            };
+
+            let success = false;
+            let maxRetries = 3;
+            let generatedQuestions = null;
+
+            for (let i = 0; i < maxRetries && !success; i++) {
+                try {
+                    const response = await fetch(API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        // Intentar parsear el error del cuerpo de la respuesta para obtener más detalles
+                        let errorDetail = response.statusText;
+                        try {
+                            const errorBody = await response.json();
+                            if (errorBody.error && errorBody.error.message) {
+                                errorDetail = errorBody.error.message;
+                            }
+                        } catch (e) {
+                            // Ignorar si no se puede parsear
+                        }
+                        
+                        // Si el error es 403 o 400, probablemente es la clave API
+                        if (response.status === 403 || response.status === 400) {
+                             throw new Error(`Error de API: Verifica tu clave o si tienes límite de uso. Detalle: ${errorDetail}`);
+                        } else {
+                            throw new Error(`Error HTTP! Estado: ${response.status}. Detalle: ${errorDetail}`);
+                        }
+                    }
+
+                    const result = await response.json();
+                    const jsonString = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                    if (jsonString) {
+                        // El API a veces envuelve el JSON con ```json...```. Intentamos limpiar eso.
+                        const cleanJsonString = jsonString.replace(/```json\s*|```/g, '').trim();
+                        generatedQuestions = JSON.parse(cleanJsonString);
+                        success = true;
+                    } else {
+                        throw new Error("Respuesta de la API vacía o mal formada.");
+                    }
+                } catch (error) {
+                    console.error(`Intento ${i + 1} fallido:`, error);
+                    if (i < maxRetries - 1) {
+                        // Implementar retroceso exponencial
+                        const delay = Math.pow(2, i) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    }
+                }
+            }
+
+            toggleLoading(false);
+
+            if (success && generatedQuestions && generatedQuestions.length === 10) {
+                renderQuiz(generatedQuestions);
+                // Desplazarse al quiz
+                quizArea.scrollIntoView({ behavior: 'smooth' });
+            } else {
+                const protocol = window.location.protocol;
+                let errorMessage = 'Error al generar el quiz. Intenta de nuevo o verifica tu conexión a internet.';
+                
+                if (!success) {
+                    errorMessage = `
+                        Fallo después de múltiples reintentos. Causa probable:
+                        1. Clave API incorrecta o expirada.
+                        2. Límite de uso alcanzado.
+                        3. Problema de red.
+                        Verifica la consola para más detalles.
+                    `;
+                }
+
+                // Se mantiene el mensaje de Live Server por si el usuario lo abre por file://
+                if (protocol === 'file:') {
+                    errorMessage = `
+                        Error de Conexión (CORS): No se pudo generar el quiz.
+
+                        Si estás usando Visual Studio Code, **debes** ejecutar el archivo usando la extensión **'Live Server'** (clic derecho > Open with Live Server).
+                        
+                        **¡ADVERTENCIA!** Si usas tu propia CLAVE API, el problema de CORS debería desaparecer. Si persiste, verifica que estés ejecutando Live Server.
+                    `;
+                } else if (generatedQuestions && generatedQuestions.length !== 10) {
+                     errorMessage = 'La IA no generó el número correcto de preguntas. Intenta de nuevo con un tema diferente.';
+                }
+
+
+                showMessage(errorMessage, true);
+            }
+        }
+
+        // --- Lógica de Envío y Evaluación ---
+
+        function submitQuiz() {
+            let correctCount = 0;
+            const totalQuestions = currentQuizQuestions.length;
+            
+            // 1. Recorrer y evaluar respuestas
+            currentQuizQuestions.forEach((q, qIndex) => {
+                const selectedOption = document.querySelector(`input[name="question-${qIndex}"]:checked`);
+                const optionsContainer = document.getElementById(`options-${qIndex}`);
+
+                // Deshabilitar las opciones después de enviar y añadir clase 'disabled' a la etiqueta
+                optionsContainer.querySelectorAll('input[type="radio"]').forEach(input => {
+                    input.disabled = true;
+                    input.closest('.option-label').classList.add('disabled');
+                });
+
+                // Limpiar estilos de corrección previos
+                optionsContainer.querySelectorAll('.option-label').forEach(label => {
+                    label.classList.remove('border-green-500', 'bg-green-100', 'border-red-500', 'bg-red-100');
+                });
+
+                if (selectedOption) {
+                    const selectedIndex = parseInt(selectedOption.value);
+                    const isCorrect = selectedIndex === q.correctAnswerIndex;
+
+                    // Aplicar estilo a la respuesta seleccionada
+                    const selectedLabel = selectedOption.closest('.option-label');
+                    if (isCorrect) {
+                        correctCount++;
+                        selectedLabel.classList.add('border-green-500', 'bg-green-100', 'font-semibold');
+                    } else {
+                        selectedLabel.classList.add('border-red-500', 'bg-red-100', 'font-semibold');
+                        // También resaltar la respuesta correcta
+                        optionsContainer.querySelector(`input[value="${q.correctAnswerIndex}"]`).closest('.option-label').classList.add('border-green-500', 'bg-green-100');
+                    }
+                } else {
+                    // Si no se seleccionó, solo resaltar la respuesta correcta
+                    optionsContainer.querySelector(`input[value="${q.correctAnswerIndex}"]`).closest('.option-label').classList.add('border-green-500', 'bg-green-100');
+                }
+            });
+
+            // 2. Calcular y clasificar
+            const percentageScore = (correctCount / totalQuestions) * 100;
+            const ranking = getRanking(percentageScore);
+
+            // 3. Mostrar resultados
+            document.getElementById('correct-count').textContent = correctCount;
+            document.getElementById('percentage-score').textContent = `${percentageScore.toFixed(0)}%`;
+            
+            const rankingResultEl = document.getElementById('ranking-result');
+            rankingResultEl.innerHTML = ranking.name;
+            rankingResultEl.className = `text-2xl font-extrabold ${ranking.color}`;
+
+            resultsContainer.classList.remove('hidden');
+            submitButton.classList.add('hidden'); // Ocultar el botón después de enviar
+
+            // Desplazarse hacia los resultados
+            resultsContainer.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // --- Inicialización ---
+        window.onload = () => {
+             // Ya no se llama a generateQuiz automáticamente, ya que se necesita la API key
+        };
+
+    </script>
+</body>
+</html>
